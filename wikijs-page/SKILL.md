@@ -1,19 +1,18 @@
 ---
 name: wikijs-page
-description: Create a page in a self-hosted Wiki.js 3.x wiki through its REST API (/_api). Use when the user asks to create, write, publish, add or post a page, article, doc or how-to in Wiki.js (or "the wiki"), or runs /wikijs-page. Can also check the site and the user's permissions at a path.
-argument-hint: "<path> <title> [content or file...]"
-allowed-tools: Bash, PowerShell, Read, Write
+description: Search, read, create and update pages in a self-hosted Wiki.js 3.x wiki through its REST API (/_api). Use when the user asks to find, search, look up, read, open, create, write, publish, edit, update, fix, append to, retag or unpublish a page, article, doc or how-to in Wiki.js (or "the wiki"), or runs /wikijs-page.
+argument-hint: "<what to do, e.g. 'update guides/vpn with the new gateway address'>"
+allowed-tools: Bash, PowerShell, Read, Write, Edit
 ---
 
-# Create a Wiki.js page
+# Wiki.js pages: search, read, create, update
 
-Use the helper script `scripts/new_wikijs_page.py` in this skill's folder
-(normally `~/.claude/skills/wikijs-page/scripts/new_wikijs_page.py`). It needs Python 3.8+ and only
+Use the helper script `scripts/wikijs_page.py` in this skill's folder
+(normally `~/.claude/skills/wikijs-page/scripts/wikijs_page.py`). It needs Python 3.8+ and only
 the standard library, so it runs on Linux, macOS and Windows. Run it with `python3` on Linux/macOS
 and `python` on Windows.
 
-It targets **Wiki.js 3.x** (REST API under `/_api`). Wiki.js 2.x uses a different GraphQL API, so this
-script won't work there.
+It targets **Wiki.js 3.x** (REST API under `/_api`). Wiki.js 2.x uses a different GraphQL API.
 
 User arguments: $ARGUMENTS
 
@@ -22,9 +21,9 @@ User arguments: $ARGUMENTS
 Two environment variables:
 - `WIKIJS_URL`: the base URL, e.g. `https://wiki.example.com`
 - `WIKIJS_TOKEN`: a **personal access token** with the `pages:write` scope
-  (Wiki.js → profile menu → Personal Access Tokens). A system API key (Administration → API Keys)
-  will **not** work: Wiki.js records a user as each page's author, so it refuses page saves from
-  system keys with a 401.
+  (Wiki.js → profile menu → Personal Access Tokens). `pages:read` is enough for `search` and `get`.
+  A system API key (Administration → API Keys) can't save pages: Wiki.js records a user as each
+  page's author, so it refuses saves from system keys with a 401.
 
 If either is missing, the script stops. Tell the user to set it themselves:
 ```bash
@@ -38,84 +37,95 @@ export WIKIJS_TOKEN="<token>"
 ```
 Never ask the user to paste the token into chat. Never echo the token, and never put it in a command line.
 
-## Rendering
-
-Wiki.js renders markdown to HTML **in the browser editor**. A page saved through the API has no HTML
-until something renders it, and until then readers see an empty page. The script handles this:
-
-1. After creating the page it asks the server to render it (`POST …/pages/{id}/render`). That works
-   when the **Puppeteer extension** is installed on the server, and gives the exact editor output.
-2. As a fallback it also sends an HTML render with the page: from the Python `markdown` package if
-   it's installed, or from `--render-file` if given.
-
-If the output says `WARNING: NOT rendered`, the server has no Puppeteer and no HTML was sent.
-To avoid that: before creating a page, check `python3 -c "import markdown"`. If that fails,
-write an HTML version of the content yourself to a temp file in the scratchpad (plain semantic HTML:
-`h1`–`h6` with `id`s, `p`, `ul`/`ol`, `table`, `pre><code`, `a`, `strong`/`em`) and pass it with
-`--render-file`. The HTML must say exactly what the markdown says.
-
-## Steps
-
-1. **Collect the inputs** from `$ARGUMENTS` and the conversation:
-   - path, e.g. `guides/vpn-setup` (it's lowercased; spaces and underscores become hyphens)
-   - title
-   - content: markdown. For anything longer than a line, write it to a temp file in the scratchpad
-     and pass `--content-file`
-   - optional: description, tags, locale, draft
-
-   Ask only when the path, title or content is missing. If the user asks you to write the content
-   from material in the conversation or the repo, write it from that material and don't invent facts.
-   Don't repeat the title as a `# heading` at the top of the content: Wiki.js shows the title already.
-2. **Dry run.** Run with `--dry-run`. It checks that the site resolves, that the user may write
-   (and tag) at that path, and that the path is free. Fix anything it reports before going on.
-3. **Confirm before creating.** A page goes onto a shared wiki and may notify people watching it.
-   Unless the user's request already said to go ahead, show a one-line summary
-   (path, title, tags, published or draft) and wait for a yes.
-4. **Create** the page and report its URL to the user, along with the `Render` line if it's a warning.
-
-## Usage
+## Commands
 
 ```bash
-s=~/.claude/skills/wikijs-page/scripts/new_wikijs_page.py
+s=~/.claude/skills/wikijs-page/scripts/wikijs_page.py
 
-# site info, and your permissions at a path
-python3 "$s" --info --path guides/vpn-setup
-
-# check only
-python3 "$s" --path guides/vpn-setup --title "VPN setup" --content-file /tmp/vpn.md --dry-run
-
-# create
-python3 "$s" --path guides/vpn-setup --title "VPN setup" --content-file /tmp/vpn.md \
-  --description "Connecting to the office VPN with IKEv2" --tags vpn,ikev2
+python3 "$s" info   [--path P]                                   # site, and your permissions at P
+python3 "$s" search "ikev2 -l2tp" [--under guides] [--tags vpn]  # full-text search
+python3 "$s" get    --path guides/vpn [--out /tmp/vpn.md]        # metadata + markdown source
+python3 "$s" create --path P --title T --content-file F [--dry-run]
+python3 "$s" update --path P --content-file F [--title T] [--add-tags x] [--dry-run]
 ```
 
-On Windows the same, with `python` and `$s = "$HOME/.claude/skills/wikijs-page/scripts/new_wikijs_page.py"`.
+Pages can be addressed by `--path` (lowercased; spaces and underscores become hyphens) or `--id`.
+`--locale` picks a translation; default is the site's primary locale. `--site <id|hostname>` goes
+before the command when the wiki hosts several sites.
 
-| Option | Notes |
+## Finding a page
+
+When the user names a topic rather than a path, run `search` first. It's Postgres full-text search:
+quoted phrases, `or` and `-exclusions` work. Narrow with `--under <path prefix>` and
+`--tags a,b` (all of them) or `--tags a,b --any-tag`. Results show path, id, tags, last update
+and a highlighted excerpt. If several pages could be the one, show the candidates and ask which.
+Don't guess.
+
+## Editing an existing page
+
+1. **Read it**: `get --path P --out <scratchpad>/page.md`. Note the `UpdatedAt` value it prints.
+2. **Edit the file** with the Edit tool. Change only what the user asked for, and keep the rest of the
+   page exactly as it was (wording, headings, link style, blank lines). Don't rewrite or "improve"
+   surrounding text.
+3. **Dry run**: `update --path P --content-file <scratchpad>/page.md [other changes] --dry-run`.
+   It prints field changes and a unified diff of the content, and checks your permissions.
+   Check that the diff contains only the intended change.
+4. **Confirm**: show the user the diff (or a short summary of it, for long diffs) and wait for a yes,
+   unless their request already said to go ahead. Edits change a shared wiki and notify watchers.
+5. **Update** with `--expect-updated-at <UpdatedAt from step 1>` and a short `--reason`.
+   If the script says the page changed since you read it, someone else edited it: go back to step 1
+   and redo the change on the new version. Never force it.
+
+`update` sends only fields that differ. `--content`/`--content-file` is always the **whole** new source,
+never a fragment. Other options:
+
+| Option | Effect |
 |---|---|
-| `--path` | Required. Page path, without a leading slash |
-| `--title` | Required |
-| `--content` / `--content-file` | Required. Markdown source (UTF-8 file) |
-| `--description` | Short summary shown under the title |
-| `--tags` | Comma-separated, may be repeated. Needs the `write:tags` page permission |
-| `--locale` | Defaults to the site's primary locale |
-| `--editor` | Default `markdown` |
-| `--draft` | Create as a draft instead of published |
-| `--site` | Site id or hostname. Default: the site that answers on `WIKIJS_URL`'s hostname |
-| `--render-file` | HTML render to send with the page (see Rendering) |
-| `--no-local-render` | Don't send a python-markdown render |
-| `--dry-run` | Check site, permissions and path; create nothing |
-| `--info` | Print the site (and with `--path`, your permissions there) and exit |
+| `--title`, `--description` | Replace |
+| `--tags a,b` | Replace all tags |
+| `--add-tags`, `--remove-tags` | Change individual tags (need the `write:tags` page permission) |
+| `--draft` / `--publish` | Unpublish / publish |
+| `--reason` | Reason for change, stored in the page history |
+| `--expect-updated-at` | Refuse if the page changed since you read it |
+
+A page with an edit lock can't be updated; the script says so. An admin has to unlock it.
+
+## Creating a page
+
+1. Collect path, title and content (markdown; write it to a scratchpad file and pass `--content-file`).
+   Optional: `--description`, `--tags`, `--locale`, `--draft`. Ask only when path, title or content is
+   missing. Write content only from what the user gave you or what's in the conversation or repo.
+   Don't repeat the title as a `# heading` at the top: Wiki.js shows the title already.
+2. `create … --dry-run` checks permissions and that the path is free. If a page is already there,
+   offer to update it instead.
+3. Confirm with a one-line summary (path, title, tags, published or draft) unless already told to go ahead.
+4. Create, and report the URL.
+
+## Rendering
+
+Wiki.js renders markdown to HTML **in the browser editor**. When the content changes through the API,
+the server keeps the old HTML (or none, for a new page) until something renders it. The script handles
+this on both `create` and `update`:
+
+1. It asks the server to render the page (`POST …/pages/{id}/render`). That works when the
+   **Puppeteer extension** is installed on the server, and gives the exact editor output.
+2. As a fallback it sends an HTML render along with the content: from the Python `markdown` package if
+   it's installed, or from `--render-file` if given.
+
+If the output says `WARNING: NOT rendered`, the server has no Puppeteer and no HTML was sent, so readers
+still see the old version. To avoid that: before a content change, check `python3 -c "import markdown"`.
+If that fails, write an HTML version of the **whole** new content to a scratchpad file (plain semantic
+HTML: `h1`–`h6` with `id`s, `p`, `ul`/`ol`, `table`, `pre><code`, `a`, `strong`/`em`) and pass it with
+`--render-file`. The HTML must say exactly what the markdown says. Report any `Render` warning to the user.
 
 ## Errors
 
-- **401**: the token is missing, wrong, expired or revoked, or it's a system API key. Use a personal
-  access token.
-- **403**: the token lacks the `pages:write` scope, or the user's group page rules don't allow writing
-  (or tagging) at that path. `--info --path <path>` shows what the user may do there.
-- **409**: a page already exists at that path (in that locale).
+- **401**: token missing, wrong, expired or revoked, or it's a system API key.
+- **403**: the token lacks `pages:write` (or `pages:read`), or the user's group page rules don't allow
+  this at that path. `info --path <path>` shows what the user may do there.
+- **404** on `get`/`update`: no page at that path in that locale, or the user can't read it.
+- **409** on `create`: a page already exists at that path.
 - **400** `pageInvalidPath`: the path has characters other than letters, numbers, hyphens and slashes.
-- **404** on the site: `--site` is wrong, or `WIKIJS_URL` isn't a hostname the wiki serves.
 
 API reference: `<WIKIJS_URL>/_api` on the server (Swagger UI), or the source at
 https://github.com/requarks/wiki (`backend/api/pages.ts`).
