@@ -98,7 +98,19 @@ if (-not $Token) { Stop-Usage 'Bearer token missing: set $env:SCIM_TOKEN or pass
 # Windows PowerShell 5.1 (.NET Framework) may not offer TLS 1.2 by default, and has no -SkipCertificateCheck.
 if ($PSVersionTable.PSVersion.Major -lt 6) {
     [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12
-    if ($Insecure) { [Net.ServicePointManager]::ServerCertificateValidationCallback = { $true } }
+    if ($Insecure) {
+        # A PowerShell script block can't be the callback: .NET calls it on a thread with no runspace.
+        if (-not ('ScimTrustAll' -as [type])) {
+            Add-Type -TypeDefinition @'
+public static class ScimTrustAll {
+    public static void Enable() {
+        System.Net.ServicePointManager.ServerCertificateValidationCallback = delegate { return true; };
+    }
+}
+'@
+        }
+        [ScimTrustAll]::Enable()
+    }
 }
 
 function Invoke-Scim {
@@ -128,8 +140,18 @@ function Invoke-Scim {
         $status  = [int] $resp.StatusCode
         $content = $resp.Content
     } catch {
-        $r = $_.Exception.Response
-        if ($null -eq $r) { Stop-Usage "$Method $uri failed: $($_.Exception.Message)" }
+        # No HTTP response at all (TLS/certificate, DNS, connection refused): the exception has no
+        # Response property, so look it up without tripping Set-StrictMode.
+        $r = if ($_.Exception.PSObject.Properties['Response']) { $_.Exception.Response } else { $null }
+        if ($null -eq $r) {
+            $msgs = @(); $e = $_.Exception
+            while ($e) { $msgs += $e.Message; $e = $e.InnerException }
+            $msg = ($msgs | Select-Object -Unique) -join ' -> '
+            if ($msg -match 'SSL|TLS|certificate|trust relationship') {
+                $msg += "`n      Self-signed or IP-address certificate? Test with -Insecure (or `$env:SCIM_INSECURE = '1')."
+            }
+            Stop-Usage "$Method $uri failed: $msg"
+        }
         $status  = [int] $r.StatusCode
         $content = if ($_.ErrorDetails) { $_.ErrorDetails.Message } else { '' }
     }
