@@ -14,7 +14,7 @@ Each top-level directory is an independent project:
 |---|---|
 | Authentication & Identity | `ikev2/`, `ntlmv2/`, `radsecproxy/`, `radiustls13/`, `hostap/`, `oidc/`, `kerecer/` |
 | Enterprise Security | `Fortigate/`, `PAVM/`, `firewall.sh`, `nftables.conf` |
-| Identity Management | `websignin/`, `maonprem/`, `intune/` |
+| Identity Management | `websignin/`, `maonprem/`, `intune/`, `scim-client/` |
 | Database & HA | `sds/` (SymmetricDS), `sqlcluster/` |
 | Web Services | `discourse/`, `webpack-svg-inline/`, `OOF/` |
 | Monitoring & Diagnostics | `watchglowroot/`, `ranports/` |
@@ -30,6 +30,7 @@ Most content is documentation. Executable components:
 - **Java** (`ranports/AgentPremain.java`): Byte Buddy Java agent for tracing `SocketChannel.connect()` calls; compile with standard `javac` and package as a JAR with `Premain-Class` manifest attribute
 - **PowerShell / Python** (`openproject-issue/scripts/New-OpenProjectIssue.ps1` for Windows, `new_openproject_issue.py` for Linux/macOS, Python 3.8+ stdlib only): create OpenProject work packages via REST API v3; need `OPENPROJECT_URL` and `OPENPROJECT_API_KEY`. Used by the `openproject-issue` Claude Code skill (`SKILL.md`)
 - **Python** (`wikijs-page/scripts/wikijs_page.py`, 3.8+ stdlib only): searches, reads, creates and updates pages in Wiki.js 3.x via its REST API (`/_api`); needs `WIKIJS_URL` and a personal access token in `WIKIJS_TOKEN`. Used by the `wikijs-page` Claude Code skill (`SKILL.md`)
+- **Bash / PowerShell** (`scim-client/scim.sh` for Linux/macOS with curl, `scim-client/scim.ps1` for Windows PowerShell 5.1 / 7+): SCIM 2.0 client to list, get, find, create, patch, disable and delete users and groups and manage group members; needs `SCIM_URL` and a bearer token in `SCIM_TOKEN`
 - **Shell** (`firewall.sh`, `nftables.conf`): Linux firewall configuration; run as root with `bash firewall.sh`
 
 ## Architecture Patterns
