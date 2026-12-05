@@ -34,16 +34,17 @@ function normalizeSection(section) {
 export class BlockIncludeSectionElement extends LitElement {
   static definition = {
     block: 'include-section',
-    version: '0.1.1',
+    version: '0.2.0',
     name: 'Include Section',
     description: 'Transclude one section of another page inside this one.',
     icon: 'duplicate',
     props: [
       {
-        // -> 'string', not 'page' like block-include: Wiki.js releases before the page type reached
-        //    packaged blocks refuse the whole package over it ("has no usable type")
+        // -> Needs Wiki.js 3.8.1 or later: older releases refuse a packaged block with a 'page' prop
+        //    ("has no usable type")
         name: 'path',
-        type: 'string',
+        type: 'page',
+        localeProp: 'locale',
         label: 'Page Path',
         hint: 'Path of the page to include from, without a leading slash.',
         required: true
